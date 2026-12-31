@@ -13,6 +13,18 @@ st.set_page_config(page_title="First Cup", page_icon="☕", layout="wide")
 store = auth.get_store()
 ss = st.session_state
 
+# KPI boxes: applies to every st.metric on the page
+st.html("""<style>
+[data-testid="stMetric"] {
+  background: #FFFFFF; border: 1px solid #E6D5BF; border-top: 4px solid #9A5B22;
+  border-radius: 12px; padding: 14px 16px; text-align: center;
+  box-shadow: 0 2px 8px rgba(59, 36, 23, 0.08); height: 100%;
+}
+[data-testid="stMetric"] * { justify-content: center; }
+[data-testid="stMetricLabel"] { width: 100%; }
+[data-testid="stMetricValue"] { font-size: 1.9rem; font-weight: 700; }
+</style>""")
+
 
 def safe(fn, *args, what="This section", **kwargs):
     """One failing data source should never take down the whole page."""
@@ -114,6 +126,27 @@ with st.sidebar:
                 st.rerun()
             else:
                 st.error("That ZIP code wasn't found.")
+    with st.expander("🔗 Manage my apps"):
+        with st.form("addapp", clear_on_submit=True):
+            app_name = st.text_input("Name", placeholder="Waves", max_chars=30)
+            app_url = st.text_input("Web address", placeholder="https://your-app.streamlit.app")
+            if st.form_submit_button("Add link"):
+                app_name, app_url = app_name.strip(), app_url.strip()
+                if app_url and "://" not in app_url:
+                    app_url = "https://" + app_url
+                if app_name and re.fullmatch(r"https?://[^\s/]+\.[^\s]+", app_url):
+                    prefs["apps"] = [a for a in prefs.get("apps", []) if a["name"] != app_name]
+                    prefs["apps"].append({"name": app_name, "url": app_url})
+                    save()
+                    st.rerun()
+                else:
+                    st.error("Enter a name and a full web address.")
+        if prefs.get("apps"):
+            gone = st.selectbox("Remove a link", [a["name"] for a in prefs["apps"]])
+            if st.button("Remove", width="stretch"):
+                prefs["apps"] = [a for a in prefs["apps"] if a["name"] != gone]
+                save()
+                st.rerun()
     if st.button("🔄 Refresh", width="stretch"):
         st.cache_data.clear()
         st.rerun()
@@ -142,6 +175,16 @@ for a in (safe(svc.get_alerts, place["lat"], place["lon"], what="Weather alerts"
     show = st.error if a.get("severity") in ("Severe", "Extreme") else st.warning
     show(f"⚠️ {md(a.get('headline') or a.get('event', 'Weather alert'))}")
 
+# links to my other apps
+apps = prefs.get("apps", [])
+if apps:
+    st.markdown("**My apps**")
+    for row in range(0, len(apps), 4):
+        for col, a in zip(st.columns(4), apps[row:row + 4]):
+            col.link_button(f"🚀 {md(a['name'])}", a["url"], width="stretch")
+else:
+    st.caption("🔗 Add links to your other apps under **Manage my apps** in the sidebar.")
+
 # radio player sits above the tabs so it keeps playing while you browse
 if ss.get("playing"):
     st.markdown(f"📻 **Now playing:** {md(ss.playing['name'])}")
@@ -157,14 +200,16 @@ with today:
     if weather:
         c, d = weather["current"], weather["daily"]
         text, icon = svc.describe(c["weather_code"])
+        st.markdown("**Weather now**")
         cols = st.columns(4)
         cols[0].metric(f"{icon} {text}", f"{c['temperature_2m']:.0f}°F")
         cols[1].metric("Feels like", f"{c['apparent_temperature']:.0f}°F")
         cols[2].metric("High / low", f"{d['temperature_2m_max'][0]:.0f}° / {d['temperature_2m_min'][0]:.0f}°")
         cols[3].metric("Chance of rain", f"{d['precipitation_probability_max'][0] or 0}%")
-    quotes = safe(svc.get_quotes, ("^GSPC", "^DJI", "^IXIC"), what="Market data")
+    quotes = safe(svc.get_quotes, ("^GSPC", "^DJI", "^IXIC", "^RUT"), what="Market data")
     if quotes:
-        for col, (sym, q) in zip(st.columns(3), quotes.items()):
+        st.markdown("**Markets**")
+        for col, (sym, q) in zip(st.columns(4), quotes.items()):
             col.metric(svc.INDEXES[sym], f"{q['last']:,.0f}", f"{q['pct']:+.2f}%")
     left, right = st.columns(2, gap="large")
     with left:
