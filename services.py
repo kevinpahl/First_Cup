@@ -134,9 +134,45 @@ def get_feed(url, limit=15):
     return parse_rss(_get(url).content, limit)
 
 
-def local_news(city, state, extra="", limit=15):
-    q = quote_plus(f'"{city}" "{state}" {extra} when:14d'.strip())
-    items = get_feed(f"https://news.google.com/rss/search?q={q}&hl=en-US&gl=US&ceid=US:en", 60)
+@st.cache_data(ttl=86400, show_spinner=False)
+def get_county(lat, lon):
+    """County name (for example "Vance County") from the FCC's free area lookup."""
+    results = _get("https://geo.fcc.gov/api/census/area", lat=lat, lon=lon, format="json").json()["results"]
+    name = results[0]["county_name"].strip()
+    return name if re.search(r"(County|Parish|Borough|Area|city|Municipality)$", name) else f"{name} County"
+
+
+def is_lookalike(item, city, county):
+    """True for stories about e.g. Hendersonville or Henderson County when you live in Henderson."""
+    text = f"{item['title']} {item['source']}".lower()
+    city, county = city.lower(), county.lower()
+    if re.search(rf"\b{re.escape(city)}ville\b", text):
+        return True
+    return county != f"{city} county" and f"{city} county" in text
+
+
+def local_news(place, extra="", limit=15):
+    city, state, abbr = place["city"], place["state"], place["state_abbr"]
+    try:
+        county = get_county(place["lat"], place["lon"])
+    except Exception as e:  # news still works without the county
+        print(f"County lookup: {e!r}")
+        county = ""
+    # two simple searches work more predictably than one with nested AND / OR
+    searches = [f'"{city} {abbr}" OR "{city}, {state}"']
+    if county:
+        searches.append(f'"{county}" "{state}"')
+    exclude = f'-"{city}ville"'
+    if county and county.lower() != f"{city} county".lower():
+        exclude += f' -"{city} County"'
+    found = {}
+    for search in searches:
+        query = f"{search} {extra} {exclude} when:30d"
+        for i in get_feed("https://news.google.com/rss/search?q="
+                          f"{quote_plus(query)}&hl=en-US&gl=US&ceid=US:en", 60):
+            if not is_lookalike(i, city, county):
+                found.setdefault(i["title"].lower(), i)
+    items = list(found.values())
     oldest = datetime.min.replace(tzinfo=timezone.utc)
     return sorted(items, key=lambda i: i["when"] or oldest, reverse=True)[:limit]
 

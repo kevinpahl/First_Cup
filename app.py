@@ -175,7 +175,7 @@ with today:
         st.subheader(f"Around {place['city']}")
         topic = st.selectbox("Topic", ["All local news", "schools", "sports", "traffic",
                                        "events", "business"], label_visibility="collapsed")
-        show_news(safe(svc.local_news, place["city"], place["state"],
+        show_news(safe(svc.local_news, place,
                        "" if topic == "All local news" else topic, 12, what="Local news"))
 
 # ---------- weather & local ----------

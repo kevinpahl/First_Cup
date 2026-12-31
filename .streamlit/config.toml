@@ -1,0 +1,6 @@
+[theme]
+base = "light"
+primaryColor = "#9A5B22"              # caramel
+backgroundColor = "#FBF6EE"           # cream
+secondaryBackgroundColor = "#F0E4D3"  # latte
+textColor = "#3B2417"                 # coffee
